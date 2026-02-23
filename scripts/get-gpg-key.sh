@@ -1,16 +1,20 @@
 #!/bin/bash
+set -euo pipefail
 
-export EXTERNAL_DRIVE_NAME="USBDrive"
-export EXTERNAL_DRIVE_PATH=${EXTERNAL_DRIVE_PATH:-"/gnupg/$EXTERNAL_DRIVE_NAME/gnupg"}
-export GNUPG_EMAIL_ADDRESS=${GNUPG_EMAIL_ADDRESS:-"anon@anonymous.com"}
+export OUTPUT_DIR="${OUTPUT_DIR:-$HOME/output}"
+export GNUPG_EMAIL_ADDRESS="${GNUPG_EMAIL_ADDRESS:-anon@anonymous.com}"
 
-export GNUPG_KEY_FILE="public"
-export GNUPG_KEY_TYPE="gpg-key"
+KEY_FILENAME="public.gpg-key"
 
-if [ "$1" == "private" ]
-then
-  export GNUPG_KEY_TYPE="gpg-subkeys"
-  export GNUPG_KEY_FILE="private.gpg-subkeys"
+if [ "${1:-}" == "private" ]; then
+  KEY_FILENAME="private.gpg-subkeys"
 fi
 
-cat "$EXTERNAL_DRIVE_PATH/<$GNUPG_EMAIL_ADDRESS>.$GNUPG_KEY_FILE.$GNUPG_KEY_TYPE"
+KEY_PATH="${OUTPUT_DIR}/<${GNUPG_EMAIL_ADDRESS}>.${KEY_FILENAME}"
+
+if [ ! -f "$KEY_PATH" ]; then
+  echo "Key file not found: $KEY_PATH" >&2
+  exit 1
+fi
+
+cat "$KEY_PATH"

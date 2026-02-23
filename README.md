@@ -1,73 +1,85 @@
 # GPG Docker Image
 
-This allows you to run GPG commands using your host machine's `~/.ssh` and `~/.gnupg` directories.
+MacなどGPGコマンドが標準で入っていない環境で、Docker上でGPGキーの生成・管理を行うためのツール。
 
-## Building docker image
+- Alpine Linux ベース
+- マルチステージビルド（スクリプト準備と実行環境を分離）
+- コンテナ内で `gpguser` (UID 1000) として実行
+- インタラクティブプロンプトでパスフレーズを入力（シェル履歴やプロセスリストに残さない）
 
-In the [Makefile](Makefile) there are commands for both building and pushing the image to [DockerHub](https://hub.docker.com/).
-
-```sh
-# Builds an image named 'stevenaldinger/docker-gpg:latest'
-make build \
-  dockerhub_user='stevenaldinger' \
-  version="latest"
-```
+## ビルド
 
 ```sh
-# Pushes an image to 'stevenaldinger/docker-gpg:latest'
-make push \
-  dockerhub_user='stevenaldinger' \
-  version="latest"
+make build
 ```
 
-## Usage
+## 使い方
 
-In general, when you run this docker image it will make sure the GPG agent is running and then it will run any command you pass in.
+すべてのコマンドは `docker run --rm` ベースで、コンテナ内に入る必要はありません。
+生成されたキーはホスト側の `./gnupg/` ディレクトリ（`GPG_DIR` で変更可能）に出力されます。
 
-### Run the gpg daemon container
-
-#### Example Docker Run
-
-1. `cd` into the directory you want to export keys to.
-2. Then run the container as a daemon:
+### キー生成（メールアドレス・名前指定）
 
 ```sh
-docker run --rm --name gpg \
-  -v "$HOME/.ssh":/root/.ssh \
-  -v "$(pwd)/gnupg":/gnupg/USBDrive/gnupg \
-  -d stevenaldinger/docker-gpg:latest \
-  tail -f /dev/null
+make keys email=you@example.com name='Your Name'
 ```
 
-#### Example Docker-Compose
+実行するとパスフレーズの入力を求められます（空Enterでパスフレーズなし）。
 
-The [docker-compose.yml](docker-compose.yml) configuration runs `tail -f /dev/null` inside the container to keep it running and then the example files can be used to execute `gpg` commands inside the container.
-
-Run `make run` to run a `stevenaldinger/docker-gpg:latest` container named `gpg`.
-
-### Generate Passwordless keys
-
-Run `make keys` with your desired email and name.
+### 匿名キー生成
 
 ```sh
-make keys \
- email=drone@grinsides.com \
- name='Drone Server'
+make keys_anon
 ```
 
-### Generate Anonymous Passwordless keys
-
-Run `make keys_anon` to generated anonymous credentials.
-
-### Print Public Key
+### 公開鍵の表示
 
 ```sh
-make get_key \
- email=drone@grinsides.com
+make get_key email=you@example.com
 ```
 
-### Stop the daemon
+秘密鍵（サブキー）を表示する場合:
 
 ```sh
-make down
+make get_key email=you@example.com type=private
 ```
+
+### キーのインポート
+
+```sh
+make import email=you@example.com
+```
+
+### イメージ削除
+
+```sh
+make clean
+```
+
+## オプション
+
+| 変数 | デフォルト | 説明 |
+|------|-----------|------|
+| `IMAGE` | `docker-gpg:latest` | 使用するDockerイメージ名 |
+| `GPG_DIR` | `$(pwd)/gnupg` | キー出力先ディレクトリ |
+
+```sh
+# カスタムイメージ名でビルド・実行
+make build IMAGE=my-gpg:v1
+make keys email=you@example.com name='Your Name' IMAGE=my-gpg:v1
+
+# キー出力先を変更
+make keys email=you@example.com name='Your Name' GPG_DIR=~/my-keys
+make get_key email=you@example.com GPG_DIR=~/my-keys
+```
+
+## 出力ファイル
+
+キー生成後、`GPG_DIR` に以下のファイルが出力されます:
+
+| ファイル | 内容 |
+|---------|------|
+| `<email>.private.gpg-key` | 秘密鍵（マスター） |
+| `<email>.private.gpg-subkeys` | 秘密鍵（サブキー） |
+| `<email>.public.gpg-key` | 公開鍵 |
+| `<email>.rev` | 失効証明書 |

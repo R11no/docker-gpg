@@ -1,24 +1,27 @@
 #!/bin/bash
+set -euo pipefail
 
-export EXTERNAL_DRIVE_NAME=${EXTERNAL_DRIVE_NAME:-"USBDrive"}
-export EXTERNAL_DRIVE_PATH=${EXTERNAL_DRIVE_PATH:-"/gnupg/$EXTERNAL_DRIVE_NAME"}
-export GNUPG_EMAIL_ADDRESS=${GNUPG_EMAIL_ADDRESS:-"anon@anonymous.com"}
-export GNUPGHOME=${GNUPGHOME:-"$HOME/.gnupg"}
+export OUTPUT_DIR="${OUTPUT_DIR:-$HOME/output}"
+export GNUPG_EMAIL_ADDRESS="${GNUPG_EMAIL_ADDRESS:-anon@anonymous.com}"
+export GNUPGHOME="${GNUPGHOME:-$HOME/.gnupg}"
 
-gpg_list_keys_long () {
+# Allow loopback pinentry for passphrase-protected key import
+mkdir -p "$GNUPGHOME"
+chmod 700 "$GNUPGHOME"
+echo "allow-loopback-pinentry" > "$GNUPGHOME/gpg-agent.conf"
+gpgconf --kill gpg-agent 2>/dev/null || true
+
+gpg_list_keys_long() {
   gpg --list-secret-keys --keyid-format LONG
 }
 
-import_from_external_drive () {
-  gpg --import "$EXTERNAL_DRIVE_DIR/<$GNUPG_EMAIL_ADDRESS>.public.gpg-key"
-  gpg --allow-secret-key-import --import "$EXTERNAL_DRIVE_DIR/<$GNUPG_EMAIL_ADDRESS>.private.gpg-subkeys"
-  # gpg --allow-secret-key-import --import "$EXTERNAL_DRIVE_DIR/<$GNUPG_EMAIL_ADDRESS>.private.gpg-key"
+import_keys() {
+  gpg --batch --import "${OUTPUT_DIR}/<${GNUPG_EMAIL_ADDRESS}>.public.gpg-key"
+  gpg --batch --pinentry-mode loopback --allow-secret-key-import --import "${OUTPUT_DIR}/<${GNUPG_EMAIL_ADDRESS}>.private.gpg-subkeys"
 }
 
-main () {
-  # import only subkey and public key from thumb drive
-  import_from_external_drive
-  # list keys to ensure import worked
+main() {
+  import_keys
   gpg_list_keys_long
 }
 
