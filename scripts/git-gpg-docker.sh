@@ -19,10 +19,41 @@ git_config_get_bool() {
   printf '%s' "$value"
 }
 
+normalize_passphrase() {
+  local passphrase="$1"
+  passphrase="${passphrase%$'\r'}"
+  printf '%s' "$passphrase"
+}
+
+resolve_passphrase_file() {
+  local passphrase_file="$1"
+
+  if [ ! -r "$passphrase_file" ]; then
+    echo "Passphrase file is not readable: $passphrase_file" >&2
+    return 1
+  fi
+
+  normalize_passphrase "$(cat "$passphrase_file")"
+}
+
+resolve_passphrase_command() {
+  local passphrase_command="$1"
+
+  if [ -z "$passphrase_command" ]; then
+    return 1
+  fi
+
+  normalize_passphrase "$(/bin/bash -lc "$passphrase_command")"
+}
+
 prompt_passphrase_tty() {
   local passphrase tty_fd
 
-  if ! exec {tty_fd}<> /dev/tty 2>/dev/null; then
+  if ! [ -t 2 ]; then
+    return 1
+  fi
+
+  if ! { exec {tty_fd}<> /dev/tty; } 2>/dev/null; then
     return 1
   fi
 
@@ -33,7 +64,7 @@ prompt_passphrase_tty() {
 
   printf '\n' >&"$tty_fd"
   exec {tty_fd}>&-
-  printf '%s' "$passphrase"
+  normalize_passphrase "$passphrase"
 }
 
 prompt_passphrase_macos() {
@@ -67,6 +98,35 @@ prompt_passphrase() {
   return 1
 }
 
+resolve_passphrase() {
+  local passphrase=''
+
+  if [ -n "$DOCKER_GPG_PASSPHRASE" ]; then
+    normalize_passphrase "$DOCKER_GPG_PASSPHRASE"
+    return 0
+  fi
+
+  if [ "$DOCKER_GPG_PROMPT_PASSPHRASE" = "true" ] || [ "$DOCKER_GPG_PROMPT_PASSPHRASE" = "1" ]; then
+    passphrase="$(prompt_passphrase)"
+    if [ -n "$passphrase" ]; then
+      normalize_passphrase "$passphrase"
+      return 0
+    fi
+  fi
+
+  if [ -n "$DOCKER_GPG_PASSPHRASE_COMMAND" ]; then
+    resolve_passphrase_command "$DOCKER_GPG_PASSPHRASE_COMMAND"
+    return 0
+  fi
+
+  if [ -n "$DOCKER_GPG_PASSPHRASE_FILE" ]; then
+    resolve_passphrase_file "$DOCKER_GPG_PASSPHRASE_FILE"
+    return 0
+  fi
+
+  return 1
+}
+
 IMAGE="${IMAGE:-$(git_config_get docker-gpg.image)}"
 IMAGE="${IMAGE:-docker-gpg:latest}"
 
@@ -76,6 +136,7 @@ GPG_DIR="${GPG_DIR:-$BASE_DIR/gnupg}"
 GNUPG_EMAIL_ADDRESS="${GNUPG_EMAIL_ADDRESS:-$(git_config_get docker-gpg.email)}"
 DOCKER_GPG_PROMPT_PASSPHRASE="${DOCKER_GPG_PROMPT_PASSPHRASE:-$(git_config_get_bool docker-gpg.promptpassphrase)}"
 DOCKER_GPG_PASSPHRASE="${DOCKER_GPG_PASSPHRASE:-}"
+DOCKER_GPG_PASSPHRASE_COMMAND="${DOCKER_GPG_PASSPHRASE_COMMAND:-$(git_config_get docker-gpg.passphrasecommand)}"
 DOCKER_GPG_PASSPHRASE_FILE="${DOCKER_GPG_PASSPHRASE_FILE:-$(git_config_get_path docker-gpg.passphrasefile)}"
 
 if [ -z "$GNUPG_EMAIL_ADDRESS" ]; then
@@ -97,24 +158,8 @@ docker_args=(
   -v "$GPG_DIR:/home/gpguser/output:ro"
 )
 
-if [ -n "$DOCKER_GPG_PASSPHRASE" ] && [ -n "$DOCKER_GPG_PASSPHRASE_FILE" ]; then
-  echo "Set either DOCKER_GPG_PASSPHRASE or DOCKER_GPG_PASSPHRASE_FILE, not both." >&2
-  exit 1
-fi
-
-if [ -n "$DOCKER_GPG_PASSPHRASE_FILE" ]; then
-  if [ ! -r "$DOCKER_GPG_PASSPHRASE_FILE" ]; then
-    echo "Passphrase file is not readable: $DOCKER_GPG_PASSPHRASE_FILE" >&2
-    exit 1
-  fi
-
-  DOCKER_GPG_PASSPHRASE="$(cat "$DOCKER_GPG_PASSPHRASE_FILE")"
-fi
-
-if [ "$DOCKER_GPG_PROMPT_PASSPHRASE" = "true" ] || [ "$DOCKER_GPG_PROMPT_PASSPHRASE" = "1" ] || [ -n "$DOCKER_GPG_PASSPHRASE" ]; then
-  if [ -z "$DOCKER_GPG_PASSPHRASE" ]; then
-    DOCKER_GPG_PASSPHRASE="$(prompt_passphrase)"
-  fi
+if [ "$DOCKER_GPG_PROMPT_PASSPHRASE" = "true" ] || [ "$DOCKER_GPG_PROMPT_PASSPHRASE" = "1" ] || [ -n "$DOCKER_GPG_PASSPHRASE" ] || [ -n "$DOCKER_GPG_PASSPHRASE_COMMAND" ] || [ -n "$DOCKER_GPG_PASSPHRASE_FILE" ]; then
+  DOCKER_GPG_PASSPHRASE="$(resolve_passphrase)"
 
   export GPG_PASSPHRASE="$DOCKER_GPG_PASSPHRASE"
   docker_args+=(

@@ -135,7 +135,24 @@ git config --global docker-gpg.promptpassphrase true
 
 macOS で VS Code の Source Control UI からコミットする場合は TTY が無いため、標準のパスワード入力ダイアログへ自動フォールバックします。
 
-履歴にパスフレーズを残したくない場合は、パスフレーズを書いたファイルを 600 権限で置き、そのパスだけを Git 設定へ保存するのが扱いやすいです。
+毎回手動入力したい場合は、次で十分です。
+
+```sh
+git config --global --unset-all docker-gpg.passphrasecommand
+git config --global --unset-all docker-gpg.passphrasefile
+make git_sign_setup email=you@example.com GPG_DIR=$(pwd)/gnupg promptpassphrase=true
+```
+
+手動入力を優先しつつ、空入力のときだけ macOS Keychain へフォールバックしたい場合は、passphrasecommand を設定します。
+
+```sh
+security add-generic-password -a "$USER" -s docker-gpg-passphrase -w 'your passphrase' -U
+make git_sign_setup email=you@example.com GPG_DIR=$(pwd)/gnupg promptpassphrase=true passphrasecommand='security find-generic-password -w -a "$$USER" -s docker-gpg-passphrase'
+```
+
+この設定では、まず手動入力ダイアログが出て、空のまま確定した場合だけ Keychain から値を取得します。
+
+ファイルフォールバックを使う場合は、パスフレーズを書いたファイルを 600 権限で置き、そのパスだけを Git 設定へ保存します。
 
 ```sh
 mkdir -p ~/.config/docker-gpg
@@ -145,12 +162,18 @@ chmod 600 ~/.config/docker-gpg/passphrase.txt
 make git_sign_setup email=you@example.com GPG_DIR=$(pwd)/gnupg promptpassphrase=false passphrasefile=~/.config/docker-gpg/passphrase.txt
 ```
 
-この設定を入れると、VS Code UI からのコミットでも毎回そのファイルを読んで署名できます。
+この設定を入れると、VS Code UI からのコミットでも毎回そのファイルを読んで署名できます。Keychain 経由より安全性は落ちます。
 
 または、非対話テストやCI風の検証では、その都度環境変数から渡せます。
 
 ```sh
 DOCKER_GPG_PASSPHRASE='your passphrase' git commit -S -m "signed commit"
+```
+
+コマンド出力から渡したい場合:
+
+```sh
+DOCKER_GPG_PASSPHRASE_COMMAND='security find-generic-password -w -a "$USER" -s docker-gpg-passphrase' git tag -s v1.0.0 -m "signed tag"
 ```
 
 ファイルから読みたい場合:
