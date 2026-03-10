@@ -19,6 +19,54 @@ git_config_get_bool() {
   printf '%s' "$value"
 }
 
+prompt_passphrase_tty() {
+  local passphrase tty_fd
+
+  if ! exec {tty_fd}<> /dev/tty 2>/dev/null; then
+    return 1
+  fi
+
+  if ! read -rsp "Enter GPG passphrase (empty if none): " passphrase <&"$tty_fd"; then
+    exec {tty_fd}>&-
+    return 1
+  fi
+
+  printf '\n' >&"$tty_fd"
+  exec {tty_fd}>&-
+  printf '%s' "$passphrase"
+}
+
+prompt_passphrase_macos() {
+  if ! command -v osascript >/dev/null 2>&1; then
+    return 1
+  fi
+
+  osascript <<'APPLESCRIPT'
+try
+  tell application "System Events"
+    activate
+    text returned of (display dialog "Enter GPG passphrase:" with title "Docker GPG" default answer "" with hidden answer buttons {"Cancel", "OK"} default button "OK")
+  end tell
+on error number -128
+  error "Passphrase prompt canceled." number 1
+end try
+APPLESCRIPT
+}
+
+prompt_passphrase() {
+  if prompt_passphrase_tty; then
+    return 0
+  fi
+
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    prompt_passphrase_macos
+    return 0
+  fi
+
+  echo "Passphrase prompt requested, but no interactive prompt is available. Use DOCKER_GPG_PASSPHRASE or DOCKER_GPG_PASSPHRASE_FILE." >&2
+  return 1
+}
+
 IMAGE="${IMAGE:-$(git_config_get docker-gpg.image)}"
 IMAGE="${IMAGE:-docker-gpg:latest}"
 
@@ -27,6 +75,8 @@ GPG_DIR="${GPG_DIR:-$BASE_DIR/gnupg}"
 
 GNUPG_EMAIL_ADDRESS="${GNUPG_EMAIL_ADDRESS:-$(git_config_get docker-gpg.email)}"
 DOCKER_GPG_PROMPT_PASSPHRASE="${DOCKER_GPG_PROMPT_PASSPHRASE:-$(git_config_get_bool docker-gpg.promptpassphrase)}"
+DOCKER_GPG_PASSPHRASE="${DOCKER_GPG_PASSPHRASE:-}"
+DOCKER_GPG_PASSPHRASE_FILE="${DOCKER_GPG_PASSPHRASE_FILE:-$(git_config_get_path docker-gpg.passphrasefile)}"
 
 if [ -z "$GNUPG_EMAIL_ADDRESS" ]; then
   echo "docker-gpg.email is not configured. Run: make git_sign_setup email=you@example.com" >&2
@@ -47,16 +97,26 @@ docker_args=(
   -v "$GPG_DIR:/home/gpguser/output:ro"
 )
 
-if [ "$DOCKER_GPG_PROMPT_PASSPHRASE" = "true" ] || [ "$DOCKER_GPG_PROMPT_PASSPHRASE" = "1" ]; then
-  if [ ! -r /dev/tty ] || [ ! -w /dev/tty ]; then
-    echo "Passphrase prompt requested, but /dev/tty is unavailable." >&2
+if [ -n "$DOCKER_GPG_PASSPHRASE" ] && [ -n "$DOCKER_GPG_PASSPHRASE_FILE" ]; then
+  echo "Set either DOCKER_GPG_PASSPHRASE or DOCKER_GPG_PASSPHRASE_FILE, not both." >&2
+  exit 1
+fi
+
+if [ -n "$DOCKER_GPG_PASSPHRASE_FILE" ]; then
+  if [ ! -r "$DOCKER_GPG_PASSPHRASE_FILE" ]; then
+    echo "Passphrase file is not readable: $DOCKER_GPG_PASSPHRASE_FILE" >&2
     exit 1
   fi
 
-  passphrase=''
-  read -rsp "Enter GPG passphrase (empty if none): " passphrase < /dev/tty
-  printf '\n' > /dev/tty
-  export GPG_PASSPHRASE="$passphrase"
+  DOCKER_GPG_PASSPHRASE="$(cat "$DOCKER_GPG_PASSPHRASE_FILE")"
+fi
+
+if [ "$DOCKER_GPG_PROMPT_PASSPHRASE" = "true" ] || [ "$DOCKER_GPG_PROMPT_PASSPHRASE" = "1" ] || [ -n "$DOCKER_GPG_PASSPHRASE" ]; then
+  if [ -z "$DOCKER_GPG_PASSPHRASE" ]; then
+    DOCKER_GPG_PASSPHRASE="$(prompt_passphrase)"
+  fi
+
+  export GPG_PASSPHRASE="$DOCKER_GPG_PASSPHRASE"
   docker_args+=(
     -e GPG_USE_LOOPBACK=1
     -e GPG_PASSPHRASE

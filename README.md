@@ -100,6 +100,12 @@ make git_sign_init email=you@example.com
 - `docker-gpg.image`
 - `docker-gpg.gpgdir`
 
+パスフレーズ付き鍵を使う場合は、鍵ディレクトリとプロンプト設定も合わせて入れてください。
+
+```sh
+make git_sign_setup email=you@example.com GPG_DIR=$(pwd)/gnupg promptpassphrase=true
+```
+
 ローカルリポジトリだけに設定したい場合は次を使います。
 
 ```sh
@@ -127,7 +133,33 @@ MVPの既定動作では、無パスフレーズ鍵を前提に非対話で署�
 git config --global docker-gpg.promptpassphrase true
 ```
 
-入力値はその実行中の Docker 環境変数としてのみ渡し、コマンドライン引数やGit設定には保存しません。
+macOS で VS Code の Source Control UI からコミットする場合は TTY が無いため、標準のパスワード入力ダイアログへ自動フォールバックします。
+
+履歴にパスフレーズを残したくない場合は、パスフレーズを書いたファイルを 600 権限で置き、そのパスだけを Git 設定へ保存するのが扱いやすいです。
+
+```sh
+mkdir -p ~/.config/docker-gpg
+chmod 700 ~/.config/docker-gpg
+printf '%s' 'your passphrase' > ~/.config/docker-gpg/passphrase.txt
+chmod 600 ~/.config/docker-gpg/passphrase.txt
+make git_sign_setup email=you@example.com GPG_DIR=$(pwd)/gnupg promptpassphrase=false passphrasefile=~/.config/docker-gpg/passphrase.txt
+```
+
+この設定を入れると、VS Code UI からのコミットでも毎回そのファイルを読んで署名できます。
+
+または、非対話テストやCI風の検証では、その都度環境変数から渡せます。
+
+```sh
+DOCKER_GPG_PASSPHRASE='your passphrase' git commit -S -m "signed commit"
+```
+
+ファイルから読みたい場合:
+
+```sh
+DOCKER_GPG_PASSPHRASE_FILE=~/.config/docker-gpg/passphrase.txt git tag -s v1.0.0 -m "signed tag"
+```
+
+入力値はGit設定へ保存せず、コンテナ内の gpg には loopback pinentry と専用ファイルディスクリプタ経由で渡します。
 
 このMVPでは、Gitが [scripts/git-gpg-docker.sh](scripts/git-gpg-docker.sh) を `gpg.program` として呼び、そのスクリプトが Docker コンテナ内の [scripts/git-gpg-sign.sh](scripts/git-gpg-sign.sh) に処理を渡します。コンテナ内では公開鍵と秘密サブキーを一時 keychain に import して、その場で署名します。
 

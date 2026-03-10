@@ -40,7 +40,8 @@ gpg --batch --quiet --import "$PUBLIC_KEY_PATH"
 gpg --batch --quiet --import "$PRIVATE_SUBKEY_PATH"
 
 if [ "$GPG_USE_LOOPBACK" = "1" ]; then
-  exec gpg --batch --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" "$@"
+  exec 3<<<"$GPG_PASSPHRASE"
+  exec gpg --batch --pinentry-mode loopback --passphrase-fd 3 "$@"
 fi
 
 exec gpg "$@"
