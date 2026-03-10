@@ -4,7 +4,7 @@ BASE_DIR := $(shell pwd)
 IMAGE := docker-gpg:latest
 GPG_DIR ?= $(BASE_DIR)/gnupg
 
-.PHONY: build keys keys_anon get_key import git_sign_init git_sign_setup git_sign_show git_sign_test clean
+.PHONY: build keys keys_anon get_key import git_sign_init git_sign_setup git_sign_show git_sign_dryrun git_sign_test clean
 
 # ======================== Targets ======================== #
 
@@ -120,11 +120,14 @@ git_sign_show:
 	@echo "docker-gpg.passphrasefile: $$(git config --path --get docker-gpg.passphrasefile || true)"
 
 # Probe the current signing path without creating a commit
-git_sign_test:
-	@printf 'docker-gpg signing probe\n' | "$(BASE_DIR)/scripts/git-gpg-docker.sh" \
+git_sign_dryrun:
+	@printf 'docker-gpg signing probe\n' | DOCKER_GPG_DEBUG=1 "$(BASE_DIR)/scripts/git-gpg-docker.sh" \
 	  --batch --armor --detach-sign --local-user "$$(git config --get user.signingkey)" \
 	  >/dev/null
 	@echo "Signing probe succeeded"
+
+# Backward-compatible alias
+git_sign_test: git_sign_dryrun
 
 # Remove the Docker image
 clean:

@@ -19,6 +19,12 @@ git_config_get_bool() {
   printf '%s' "$value"
 }
 
+debug_log() {
+  if [ "${DOCKER_GPG_DEBUG:-}" = "1" ] || [ "${DOCKER_GPG_DEBUG:-}" = "true" ]; then
+    echo "[docker-gpg] $*" >&2
+  fi
+}
+
 normalize_passphrase() {
   local passphrase="$1"
   passphrase="${passphrase%$'\r'}"
@@ -27,6 +33,8 @@ normalize_passphrase() {
 
 resolve_passphrase_file() {
   local passphrase_file="$1"
+
+  debug_log "Trying passphrase file: $passphrase_file"
 
   if [ ! -r "$passphrase_file" ]; then
     echo "Passphrase file is not readable: $passphrase_file" >&2
@@ -43,6 +51,7 @@ resolve_passphrase_command() {
     return 1
   fi
 
+  debug_log "Trying passphrase command"
   normalize_passphrase "$(/bin/bash -lc "$passphrase_command")"
 }
 
@@ -50,10 +59,12 @@ prompt_passphrase_tty() {
   local passphrase tty_fd
 
   if ! [ -t 2 ]; then
+    debug_log "TTY prompt unavailable: stderr is not a TTY"
     return 1
   fi
 
   if ! { exec {tty_fd}<> /dev/tty; } 2>/dev/null; then
+    debug_log "TTY prompt unavailable: /dev/tty could not be opened"
     return 1
   fi
 
@@ -69,9 +80,11 @@ prompt_passphrase_tty() {
 
 prompt_passphrase_macos() {
   if ! command -v osascript >/dev/null 2>&1; then
+    debug_log "macOS prompt unavailable: osascript not found"
     return 1
   fi
 
+  debug_log "Showing macOS passphrase dialog"
   osascript <<'APPLESCRIPT'
 try
   tell application "System Events"
@@ -86,11 +99,13 @@ APPLESCRIPT
 
 prompt_passphrase() {
   if prompt_passphrase_tty; then
+    debug_log "Using TTY passphrase prompt"
     return 0
   fi
 
   if [[ "$(uname -s)" == "Darwin" ]]; then
     prompt_passphrase_macos
+    debug_log "Using macOS passphrase dialog"
     return 0
   fi
 
@@ -102,6 +117,7 @@ resolve_passphrase() {
   local passphrase=''
 
   if [ -n "$DOCKER_GPG_PASSPHRASE" ]; then
+    debug_log "Using passphrase from DOCKER_GPG_PASSPHRASE"
     normalize_passphrase "$DOCKER_GPG_PASSPHRASE"
     return 0
   fi
@@ -109,21 +125,27 @@ resolve_passphrase() {
   if [ "$DOCKER_GPG_PROMPT_PASSPHRASE" = "true" ] || [ "$DOCKER_GPG_PROMPT_PASSPHRASE" = "1" ]; then
     passphrase="$(prompt_passphrase)"
     if [ -n "$passphrase" ]; then
+      debug_log "Using passphrase from interactive prompt"
       normalize_passphrase "$passphrase"
       return 0
     fi
+
+    debug_log "Interactive prompt returned empty value"
   fi
 
   if [ -n "$DOCKER_GPG_PASSPHRASE_COMMAND" ]; then
+    debug_log "Falling back to passphrase command"
     resolve_passphrase_command "$DOCKER_GPG_PASSPHRASE_COMMAND"
     return 0
   fi
 
   if [ -n "$DOCKER_GPG_PASSPHRASE_FILE" ]; then
+    debug_log "Falling back to passphrase file"
     resolve_passphrase_file "$DOCKER_GPG_PASSPHRASE_FILE"
     return 0
   fi
 
+  debug_log "No passphrase source resolved"
   return 1
 }
 

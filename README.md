@@ -118,6 +118,12 @@ make git_sign_setup email=you@example.com scope=local
 make git_sign_show
 ```
 
+実際のコミットを作らずに署名経路だけ確認したい場合:
+
+```sh
+make git_sign_dryrun
+```
+
 その後、任意のGitリポジトリで通常通り署名付きコミットやタグ作成ができます。
 
 ```sh
