@@ -4,7 +4,7 @@ BASE_DIR := $(shell pwd)
 IMAGE := docker-gpg:latest
 GPG_DIR ?= $(BASE_DIR)/gnupg
 
-.PHONY: build keys keys_anon get_key import clean
+.PHONY: build keys keys_anon get_key import git_sign_init git_sign_setup git_sign_show clean
 
 # ======================== Targets ======================== #
 
@@ -47,6 +47,49 @@ import:
 	  -v "$(GPG_DIR)":/home/gpguser/output \
 	  "$(IMAGE)" \
 	  /usr/local/bin/import-from-external-drive.sh
+
+# Rebuild the image and configure Git signing in one step
+# Usage: make git_sign_init email=you@example.com [signingkey=<key id>] [scope=global|local]
+git_sign_init: build git_sign_setup
+
+# Configure Git to use Docker-backed GPG signing
+# Usage: make git_sign_setup email=you@example.com [signingkey=<key id>] [scope=global|local]
+git_sign_setup:
+	@if [ -z "$(email)" ]; then \
+	  echo "Usage: make git_sign_setup email=you@example.com [signingkey=<key id>] [scope=global|local]" >&2; \
+	  exit 1; \
+	fi
+	@scope='$(if $(scope),--$(scope),--global)'; \
+	if [ "$$scope" != "--global" ] && [ "$$scope" != "--local" ]; then \
+	  echo "scope must be 'global' or 'local'" >&2; \
+	  exit 1; \
+	fi; \
+	chmod +x "$(BASE_DIR)/scripts/git-gpg-docker.sh" "$(BASE_DIR)/scripts/git-gpg-sign.sh"; \
+	signingkey='$(if $(signingkey),$(signingkey),$(email))'; \
+	git config "$$scope" gpg.program "$(BASE_DIR)/scripts/git-gpg-docker.sh"; \
+	git config "$$scope" gpg.format openpgp; \
+	git config "$$scope" user.signingkey "$$signingkey"; \
+	git config "$$scope" commit.gpgsign true; \
+	git config "$$scope" tag.gpgsign true; \
+	git config "$$scope" docker-gpg.email '$(email)'; \
+	git config "$$scope" docker-gpg.image '$(IMAGE)'; \
+	git config "$$scope" docker-gpg.gpgdir '$(GPG_DIR)'; \
+	echo "Configured Git signing with $$scope using Docker GPG"; \
+	echo "  gpg.program=$(BASE_DIR)/scripts/git-gpg-docker.sh"; \
+	echo "  docker-gpg.email=$(email)"; \
+	echo "  docker-gpg.image=$(IMAGE)"; \
+	echo "  docker-gpg.gpgdir=$(GPG_DIR)"
+
+# Show current Docker-backed Git signing settings
+git_sign_show:
+	@echo "gpg.program: $$(git config --get gpg.program || true)"
+	@echo "gpg.format: $$(git config --get gpg.format || true)"
+	@echo "user.signingkey: $$(git config --get user.signingkey || true)"
+	@echo "commit.gpgsign: $$(git config --get commit.gpgsign || true)"
+	@echo "tag.gpgsign: $$(git config --get tag.gpgsign || true)"
+	@echo "docker-gpg.email: $$(git config --get docker-gpg.email || true)"
+	@echo "docker-gpg.image: $$(git config --get docker-gpg.image || true)"
+	@echo "docker-gpg.gpgdir: $$(git config --path --get docker-gpg.gpgdir || true)"
 
 # Remove the Docker image
 clean:
